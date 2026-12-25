@@ -1,6 +1,6 @@
 {
   "name": "react-native-white-label",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Build many white-label React Native apps from one codebase, and fail CI when a build mixes two brands.",
   "keywords": [
     "react-native",
