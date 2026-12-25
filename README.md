@@ -93,7 +93,7 @@ Check your work. This finds every missing or invalid value:
 npx react-native-white-label validate
 ```
 
-It may also warn that the Android setup isn't finished. You'll do that in step 4.
+It also lists the native files that `apply` will connect in the next step.
 
 ### Step 3: Apply a brand
 
@@ -106,9 +106,23 @@ wrote src/brand.generated.ts
 Now on brand-a
 ```
 
-Steps 4 and 5 connect these files to your native projects. You only do them once.
+The first time, `apply` also connects your native projects to these files:
 
-### Step 4: Connect Android (once)
+| File | Change |
+| --- | --- |
+| `android/app/build.gradle` or `.kts` | Reads `applicationId` from `brand.properties` |
+| `android/app/src/main/res/values*/` | Removes `app_name`, because `brand.xml` defines it now |
+| `ios/YourApp.xcodeproj` | Uses `Brand.xcconfig` for the bundle ID and display name |
+| `ios/YourApp/Info.plist` | Takes the display name from the brand |
+
+Commit your work first, then review these changes with `git diff` and commit them. You can preview them with `apply brand-a --dry-run`.
+
+If no brand has the ID your app used before, `apply` tells you. Run `init` again to keep that app as a brand.
+
+`apply` leaves a platform's build settings alone when it can't change them safely, for example if you already have `productFlavors` or several iOS app targets. It then prints a warning, and you can connect that platform by hand:
+
+<details>
+<summary>Connect Android by hand</summary>
 
 **1.** Open `android/app/build.gradle`. Add the two `brand` lines above `android {`, and replace your `applicationId` line:
 
@@ -146,9 +160,10 @@ android {
 
 **2.** Open `android/app/src/main/res/values/strings.xml` and delete the `app_name` line. The generated `brand.xml` defines it now, and having both breaks the build.
 
-**3.** Run `npx react-native-white-label validate` again. The Android warnings should be gone.
+</details>
 
-### Step 5: Connect iOS (once)
+<details>
+<summary>Connect iOS by hand</summary>
 
 **1.** Open `ios/YourApp.xcworkspace` in Xcode. Drag `ios/Brand.xcconfig` into the file list on the left, and leave every target **unticked**.
 
@@ -167,7 +182,9 @@ $(BRAND_BUNDLE_ID)
 <string>$(BRAND_DISPLAY_NAME)</string>
 ```
 
-### Step 6: Use the brand in your app
+</details>
+
+### Step 4: Use the brand in your app
 
 Import the generated file. From `App.tsx` in the project root:
 
@@ -189,7 +206,7 @@ export default function App() {
 
 Keep the `name` in `app.json` the same for every brand. React Native uses it to start your app; it isn't the name users see.
 
-### Step 7: Run it
+### Step 5: Run it
 
 ```sh
 npx react-native run-android --appId com.example.branda
@@ -279,8 +296,8 @@ Project does not match brand-a:
 | `init` | Ask for your brands and create them. Run it again to add more |
 | `init <name...>` | Create brands with these app names without asking |
 | `list` | List brands and mark the current one with `*` |
-| `validate` | Check every brand, compare them, and warn about unfinished Android setup |
-| `apply <brand>` | Switch the project to a brand |
+| `validate` | Check every brand, compare them, and list native files `apply` will connect |
+| `apply <brand>` | Switch the project to a brand. The first time, also connects Android and iOS |
 | `apply <brand> --dry-run` | Show what would change without writing anything |
 | `check <brand>` | Exit with code 1 unless every file matches the brand |
 
@@ -325,10 +342,10 @@ For a JavaScript app, use an `outputModule` ending in `.js`.
 | `unknown brand "..."` | Use a folder name from `brands/`. `npx react-native-white-label list` shows them |
 | `file "..." is missing, but brand-a has it` | Add that file to the brand that is named first, or put a shared copy in `_base/files/` |
 | `color "..."` or `config key "..." is missing` | Add it to that brand, or put a default in `_base/brand.json` |
-| Android: duplicate resource `app_name` | Delete `app_name` from `strings.xml` (step 4) |
+| Android: duplicate resource `app_name` | Run `apply <brand>` again; it removes `app_name` from your own files |
 | Android: `brand.properties` not found | Run `apply <brand>` before building |
 | Android: the app installs but doesn't open | Pass the brand's ID: `run-android --appId <applicationId>` |
-| iOS: the name or bundle ID doesn't change | Check that `Brand` is selected on the **project** row for Debug and Release (step 5) |
+| iOS: the name or bundle ID doesn't change | Check that `Brand` is selected on the **project** row for Debug and Release (step 3, "Connect iOS by hand") |
 | The old icon or name still shows | Rebuild the app. If it's still there, delete the app from the device and install it again |
 | `check` fails right after `apply` | Something changed a file in between. Run `apply` again, and look for a script that edits the listed file |
 | `EBADENGINE` warning | Upgrade to Node 22 or newer |

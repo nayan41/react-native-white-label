@@ -2,10 +2,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join, resolve } from 'node:path';
 import { newBrandProblems, type NewBrand } from './init.js';
 import {
-  BASE, BrandError, findBrand, isObject, loadProject, loadSettings, merge, readObject, type Json, type Project,
+  BASE, BrandError, findBrand, isObject, loadSettings, merge, readObject, type Json, type Project,
 } from './load.js';
 import { renderBrand } from './render.js';
 
+export { connectNative, type Connection } from './connect.js';
 export { BrandError, findBrand, loadProject } from './load.js';
 export type { NewBrand } from './init.js';
 export type { Brand, Json, JsonObject, Project, Settings } from './load.js';
@@ -48,8 +49,6 @@ export function currentBrand(project: Project): string | null {
   return project.brands.find(brand => checkBrand(project, brand.id).length === 0)?.id ?? null;
 }
 
-const APP_NAME = /<string\s[^>]*\bname="app_name"/;
-
 /** Checks that every brand can be applied. Throws a `BrandError` listing all problems. */
 export function validateBrands(project: Project): void {
   const problems = project.brands.flatMap(brand => {
@@ -62,24 +61,6 @@ export function validateBrands(project: Project): void {
     }
   });
   if (problems.length) throw new BrandError(problems);
-}
-
-/** Leftovers in the native projects that would override or clash with the brand. */
-export function setupWarnings(rootDir: string): string[] {
-  const { root, settings } = loadProject(rootDir);
-  const read = (path: string) => (existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : null);
-  const warnings: string[] = [];
-  const strings = `${settings.androidDir}/app/src/main/res/values/strings.xml`;
-  if (APP_NAME.test(read(strings) ?? '')) {
-    warnings.push(`${strings} still defines app_name; remove it, brand.xml defines it now`);
-  }
-  for (const name of ['build.gradle', 'build.gradle.kts']) {
-    const gradle = read(`${settings.androidDir}/app/${name}`);
-    if (gradle !== null && !gradle.includes('brand.properties')) {
-      warnings.push(`${settings.androidDir}/app/${name} does not read brand.properties, so applicationId will not change`);
-    }
-  }
-  return warnings;
 }
 
 const STARTER: Record<string, object> = {

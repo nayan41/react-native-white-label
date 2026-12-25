@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- `apply` now connects Android and iOS itself the first time: `build.gradle`, `app_name`, the Xcode project and `Info.plist`. Apps with product flavors or several iOS app targets keep their build settings and get a warning.
+- `apply` warns when no brand has the app's previous ID, and when `google-services.json` does not cover the brand.
+- `validate` and `apply --dry-run` list the native files that will be connected.
+- Node API: `connectNative` replaces `setupWarnings`.
+
 ## 0.3.0
 
 - `init` can be run again to add brands. It never changes existing ones, and lists what a new brand still needs to match them.

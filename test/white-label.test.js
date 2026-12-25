@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { applyBrand, checkBrand, currentBrand, existingBrands, initBrands, loadProject, setupWarnings } from '../dist/index.js';
+import { applyBrand, checkBrand, connectNative, currentBrand, existingBrands, initBrands, loadProject } from '../dist/index.js';
 import { askBrands, suggestBrand } from '../dist/init.js';
 import { escapeAndroidString, toAndroidColor } from '../dist/render.js';
 
@@ -172,15 +172,6 @@ test('cli: apply, list and check use exit codes CI can rely on', () => {
   assert.equal(cli('init').status, 2);
 });
 
-test('cli: validate warns about native setup that is not finished', () => {
-  write('android/app/src/main/res/values/strings.xml', '<resources><string name="app_name">X</string></resources>');
-  write('android/app/build.gradle', 'android {}');
-  const result = cli('validate');
-  assert.equal(result.status, 0);
-  assert.match(result.stderr, /still defines app_name/);
-  assert.match(result.stderr, /does not read brand\.properties/);
-});
-
 test('init creates the starter brands in the configured folder', () => {
   rmSync(join(root, 'brands'), { recursive: true });
   write('white-label.config.json', { brandsDir: 'config/brands' });
@@ -200,14 +191,6 @@ test('unknown settings are refused, even names every object inherits', () => {
     'white-label.config.json: unknown setting "iosdir"',
     'white-label.config.json: unknown setting "constructor"',
   ]);
-});
-
-test('a leftover app_name is found whatever the attribute order', () => {
-  const strings = 'android/app/src/main/res/values/strings.xml';
-  write(strings, '<resources><string translatable="false" name="app_name">X</string></resources>');
-  assert.match(setupWarnings(root).join(), /still defines app_name/);
-  write(strings, '<resources><string name="app_name_long">X</string></resources>');
-  assert.deepEqual(setupWarnings(root), []);
 });
 
 test('cli: validate lists every collision with a generated file', () => {
@@ -365,4 +348,157 @@ test('init says what a new brand still needs to match the others', () => {
   const { status, stderr } = cli('init', 'ACME');
   assert.equal(status, 0);
   assert.match(stderr, /to do: acme: file "icon\.png" is missing, but brand-a has it/);
+});
+
+const GRADLE = `apply plugin: "com.android.application"
+
+android {
+    namespace "com.shop"
+    defaultConfig {
+        // applicationId "com.old"
+        applicationId "com.shop"
+        versionCode 7
+    }
+}
+`;
+const STRINGS = '<resources>\n    <string name="app_name">Shop</string>\n    <string name="hello">Hi</string>\n</resources>\n';
+const PLIST = '<plist version="1.0">\n<dict>\n\t<key>CFBundleDisplayName</key>\n\t<string>Shop</string>\n\t<key>CFBundleName</key>\n\t<string>$(PRODUCT_NAME)</string>\n</dict>\n</plist>\n';
+const config = (id, name, settings) => `\t\t${id} /* ${name} */ = {
+\t\t\tisa = XCBuildConfiguration;
+\t\t\tbuildSettings = {
+${settings.map(line => `\t\t\t\t${line};\n`).join('')}\t\t\t};
+\t\t\tname = ${name};
+\t\t};
+`;
+const list = (id, ids) => `\t\t${id} /* Build configuration list */ = {
+\t\t\tisa = XCConfigurationList;
+\t\t\tbuildConfigurations = (
+${ids.map(item => `\t\t\t\t${item} /* config */,\n`).join('')}\t\t\t);
+\t\t};
+`;
+const target = (id, listId, type) => `\t\t${id} /* ${id} */ = {
+\t\t\tisa = PBXNativeTarget;
+\t\t\tbuildConfigurationList = ${listId} /* Build configuration list */;
+\t\t\tproductType = "com.apple.product-type.${type}";
+\t\t};
+`;
+const pbxproj = (extraTargets = '') => `// !$*UTF8*$!
+{
+\tobjects = {
+/* Begin PBXFileReference section */
+/* End PBXFileReference section */
+\t\tA00000000000000000000001 = {
+\t\t\tisa = PBXGroup;
+\t\t\tchildren = (
+\t\t\t);
+\t\t\tsourceTree = "<group>";
+\t\t};
+${target('B00000000000000000000001', 'C00000000000000000000001', 'application')}${target('B00000000000000000000002', 'C00000000000000000000002', 'app-extension')}${extraTargets}\t\tD00000000000000000000001 /* Project object */ = {
+\t\t\tisa = PBXProject;
+\t\t\tbuildConfigurationList = C00000000000000000000003 /* Build configuration list */;
+\t\t\tmainGroup = A00000000000000000000001;
+\t\t};
+${config('E00000000000000000000001', 'Debug', ['INFOPLIST_FILE = Shop/Info.plist', 'PRODUCT_BUNDLE_IDENTIFIER = com.shop'])}${config('E00000000000000000000002', 'Release', ['INFOPLIST_FILE = Shop/Info.plist', 'PRODUCT_BUNDLE_IDENTIFIER = com.shop'])}${config('E00000000000000000000003', 'Release', ['PRODUCT_BUNDLE_IDENTIFIER = com.shop.widget'])}${config('E00000000000000000000004', 'Debug', ['SDKROOT = iphoneos'])}${config('E00000000000000000000005', 'Release', ['SDKROOT = iphoneos'])}${list('C00000000000000000000001', ['E00000000000000000000001', 'E00000000000000000000002'])}${list('C00000000000000000000002', ['E00000000000000000000003'])}${list('C00000000000000000000003', ['E00000000000000000000004', 'E00000000000000000000005'])}\t};
+\trootObject = D00000000000000000000001 /* Project object */;
+}
+`;
+const NATIVE = {
+  'android/app/build.gradle': GRADLE,
+  'android/app/src/main/res/values/strings.xml': STRINGS,
+  'ios/Shop.xcodeproj/project.pbxproj': pbxproj(),
+  'ios/Shop/Info.plist': PLIST,
+};
+const writeNative = (files = {}) => {
+  for (const [path, value] of Object.entries({ ...NATIVE, ...files })) if (value !== null) write(path, value);
+};
+
+test('apply connects Android and iOS the first time, and only then', () => {
+  writeNative();
+  const first = cli('apply', 'brand-a');
+  assert.equal(first.status, 0, first.stderr);
+  for (const path of Object.keys(NATIVE)) assert.match(first.stdout, new RegExp(`connected ${path.replaceAll('.', '\\.')}`));
+
+  const gradle = read('android/app/build.gradle');
+  assert.match(gradle, /brand\.properties[\s\S]*^android \{/m);
+  assert.match(gradle, /^ {8}applicationId brandProperties\.getProperty\("applicationId"\)$/m);
+  assert.match(gradle, /namespace "com\.shop"[\s\S]*\/\/ applicationId "com\.old"[\s\S]*versionCode 7/);
+  assert.equal(read('android/app/src/main/res/values/strings.xml'), '<resources>\n    <string name="hello">Hi</string>\n</resources>\n');
+
+  const project = read('ios/Shop.xcodeproj/project.pbxproj');
+  assert.equal(project.match(/baseConfigurationReference = \w{24} \/\* Brand\.xcconfig \*\/;/g).length, 2);
+  assert.equal(project.match(/PRODUCT_BUNDLE_IDENTIFIER = "\$\(BRAND_BUNDLE_ID\)";/g).length, 2);
+  assert.match(project, /PRODUCT_BUNDLE_IDENTIFIER = "\$\(BRAND_BUNDLE_ID\)\.widget";/);
+  assert.match(read('ios/Shop/Info.plist'), /CFBundleDisplayName<\/key>\s*<string>\$\(BRAND_DISPLAY_NAME\)</);
+
+  const before = Object.keys(NATIVE).map(read);
+  assert.doesNotMatch(cli('apply', 'brand-b').stdout, /connected/);
+  assert.deepEqual(Object.keys(NATIVE).map(read), before);
+  assert.equal(cli('validate').stderr, '');
+});
+
+test('the first apply says when no brand has the id the app used before', () => {
+  writeNative();
+  assert.match(cli('apply', 'brand-a').stderr, /no brand uses com\.shop, the id this app had/);
+  writeNative();
+  edit('brand-a', value => {
+    value.android.applicationId = 'com.shop';
+    value.ios.bundleId = 'com.shop';
+  });
+  assert.equal(cli('apply', 'brand-a').stderr, '');
+});
+
+test('apply --dry-run and validate announce the native changes without making them', () => {
+  writeNative();
+  assert.match(cli('apply', 'brand-a', '--dry-run').stdout, /would connect android\/app\/build\.gradle/);
+  assert.match(cli('validate').stdout, /apply will also connect.*build\.gradle/);
+  for (const [path, value] of Object.entries(NATIVE)) assert.equal(read(path), value);
+});
+
+test('apply connects a Kotlin build file', () => {
+  const gradle = 'plugins { id("com.android.application") }\n\nandroid {\n    defaultConfig {\n        applicationId = "com.shop"\n    }\n}\n';
+  writeNative({ 'android/app/build.gradle': null, 'android/app/build.gradle.kts': gradle });
+  connectNative(loadProject(root));
+  const text = read('android/app/build.gradle.kts');
+  assert.match(text, /^import java\.util\.Properties\n/);
+  assert.match(text, /applicationId = brandProperties\.getProperty\("applicationId"\)/);
+});
+
+test('apps that already have flavors or several iOS apps are left for the developer', () => {
+  const flavors = GRADLE.replace('    defaultConfig', '    productFlavors { }\n    defaultConfig');
+  const two = pbxproj(target('B00000000000000000000009', 'C00000000000000000000001', 'application'));
+  writeNative({ 'android/app/build.gradle': flavors, 'ios/Shop.xcodeproj/project.pbxproj': two });
+  const { status, stderr } = cli('apply', 'brand-a');
+  assert.equal(status, 0);
+  assert.match(stderr, /build\.gradle has productFlavors/);
+  assert.match(stderr, /project\.pbxproj has 2 app targets/);
+  assert.equal(read('android/app/build.gradle'), flavors);
+  assert.equal(read('ios/Shop.xcodeproj/project.pbxproj'), two);
+  assert.equal(read('ios/Shop/Info.plist'), PLIST);
+});
+
+test('iOS is left alone when its configurations use different ids or their own xcconfig', () => {
+  const ids = pbxproj().replace('PRODUCT_BUNDLE_IDENTIFIER = com.shop;', 'PRODUCT_BUNDLE_IDENTIFIER = com.shop.dev;');
+  const own = pbxproj().replace(
+    /(E00000000000000000000004 [^]*?XCBuildConfiguration;\n)/,
+    '$1\t\t\tbaseConfigurationReference = F00000000000000000000001 /* Own.xcconfig */;\n',
+  );
+  for (const [text, reason] of [[ids, /different bundle ids/], [own, /already uses another xcconfig/]]) {
+    writeNative({ 'ios/Shop.xcodeproj/project.pbxproj': text });
+    assert.match(connectNative(loadProject(root)).manual.join(), reason);
+    assert.equal(read('ios/Shop.xcodeproj/project.pbxproj'), text);
+  }
+});
+
+test('apply warns when google-services.json does not cover the brand', () => {
+  write('android/app/google-services.json', { client: [{ package_name: 'com.shop' }] });
+  assert.match(cli('apply', 'brand-a').stderr, /google-services\.json has no com\.example\.branda/);
+});
+
+test('app_name is removed whatever its attributes, language or line layout', () => {
+  const at = folder => `android/app/src/main/res/${folder}/strings.xml`;
+  write(at('values'), '<resources><string translatable="false" name="app_name">X</string><string name="app_name_long">Y</string></resources>');
+  write(at('values-fr'), '<resources>\r\n  <string name="app_name">Z</string>\r\n</resources>\r\n');
+  connectNative(loadProject(root));
+  assert.equal(read(at('values')), '<resources><string name="app_name_long">Y</string></resources>');
+  assert.equal(read(at('values-fr')), '<resources>\r\n</resources>\r\n');
 });

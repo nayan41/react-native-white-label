@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import {
-  applyBrand, BrandError, checkBrand, currentBrand, existingBrands, initBrands, loadProject, setupWarnings,
-  validateBrands,
+  applyBrand, BrandError, checkBrand, connectNative, currentBrand, existingBrands, initBrands, loadProject,
+  findBrand, validateBrands,
 } from './index.js';
 import { askBrands, suggestBrand, type NewBrand } from './init.js';
 
@@ -14,7 +15,7 @@ Commands:
   init [name...]  Create brands, or add more later. Asks for them unless you name them
   list            List brands and mark the current one
   validate        Check every brand, and compare them with each other
-  apply <brand>   Switch the project to a brand
+  apply <brand>   Switch the project to a brand. The first time, also connects Android and iOS
   check <brand>   Exit 1 unless every file matches the brand (for CI)
 
 Options:
@@ -111,15 +112,30 @@ async function run(argv: string[]): Promise<number> {
       validateBrands(project);
       const { brands } = project;
       console.log(`${brands.length} brand${brands.length === 1 ? '' : 's'} OK`);
-      for (const warning of setupWarnings(values.cwd)) console.warn(`warning: ${warning}`);
+      const { connected, manual } = connectNative(project, { dryRun: true });
+      if (connected.length) console.log(`apply will also connect ${connected.join(', ')}`);
+      for (const problem of manual) console.warn(`warning: ${problem}`);
       return 0;
     }
     case 'apply': {
       const target = brandId();
-      const changed = applyBrand(loadProject(values.cwd), target, { dryRun: values['dry-run'] });
-      for (const path of changed) console.log(`${values['dry-run'] ? 'would write' : 'wrote'} ${path}`);
-      if (!values['dry-run']) console.log(changed.length ? `Now on ${target}` : `Already on ${target}`);
-      for (const warning of setupWarnings(values.cwd)) console.warn(`warning: ${warning}`);
+      const project = loadProject(values.cwd);
+      const dryRun = values['dry-run'];
+      const changed = applyBrand(project, target, { dryRun });
+      const { connected, manual, replacedIds } = connectNative(project, { dryRun });
+      for (const path of changed) console.log(`${dryRun ? 'would write' : 'wrote'} ${path}`);
+      for (const path of connected) console.log(`${dryRun ? 'would connect' : 'connected'} ${path}`);
+      if (!dryRun) console.log(changed.length ? `Now on ${target}` : `Already on ${target}`);
+      for (const problem of manual) console.warn(`warning: ${problem}`);
+      for (const id of replacedIds) {
+        console.warn(`warning: no brand uses ${id}, the id this app had; run init to keep that app as a brand`);
+      }
+      const { androidApplicationId } = findBrand(project, target);
+      const firebase = `${project.settings.androidDir}/app/google-services.json`;
+      const file = join(project.root, firebase);
+      if (existsSync(file) && !readFileSync(file, 'utf8').includes(`"${androidApplicationId}"`)) {
+        console.warn(`warning: ${firebase} has no ${androidApplicationId}, so Android will not build; add one for each brand in ${project.settings.brandsDir}/<brand>/files/${firebase}`);
+      }
       return 0;
     }
     case 'check': {
