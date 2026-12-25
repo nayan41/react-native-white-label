@@ -83,19 +83,19 @@ export function merge(base: JsonObject, override: JsonObject): JsonObject {
   return result;
 }
 
-function loadSettings(root: string): Settings {
+export function loadSettings(root: string): Settings {
   const file = join(root, SETTINGS_FILE);
   if (!existsSync(file)) return DEFAULTS;
   const raw = readObject(file, SETTINGS_FILE);
   const settings = { ...DEFAULTS };
   const problems: string[] = [];
   for (const [key, value] of Object.entries(raw)) {
-    if (!(key in DEFAULTS)) {
+    if (!Object.hasOwn(DEFAULTS, key)) {
       problems.push(`${SETTINGS_FILE}: unknown setting "${key}"`);
     } else if (typeof value !== 'string' || value === '' || !isInside(root, resolve(root, value))) {
       problems.push(`${SETTINGS_FILE}: "${key}" must be a path inside the project`);
     } else {
-      settings[key as keyof Settings] = value;
+      settings[key as keyof Settings] = relative(root, resolve(root, value)).split(sep).join('/');
     }
   }
   if (problems.length) throw new BrandError(problems);

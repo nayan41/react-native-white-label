@@ -56,9 +56,10 @@ export function renderBrand(project: Project, brand: Brand): Map<string, Buffer>
     [at(outputModule), appModule(brand)],
   ];
   const output = new Map(generated.map(([path, text]) => [path, Buffer.from(text)]));
-  for (const [path, source] of brand.files) {
-    if (output.has(path)) throw new BrandError([`${brand.id}: files/${path} would overwrite a generated file`]);
-    output.set(path, readFileSync(source));
+  const collisions = [...brand.files.keys()].filter(path => output.has(path));
+  if (collisions.length) {
+    throw new BrandError(collisions.map(path => `${brand.id}: files/${path} would overwrite a generated file`));
   }
+  for (const [path, source] of brand.files) output.set(path, readFileSync(source));
   return output;
 }

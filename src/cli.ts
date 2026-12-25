@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { applyBrand, BrandError, checkBrand, currentBrand, initBrands, loadProject, setupWarnings } from './index.js';
-import { renderBrand } from './render.js';
+import {
+  applyBrand, BrandError, checkBrand, currentBrand, initBrands, loadProject, setupWarnings, validateBrands,
+} from './index.js';
 
 const HELP = `Usage: react-native-white-label <command> [options]
 
@@ -67,9 +68,8 @@ function run(argv: string[]): number {
     }
     case 'validate': {
       const project = loadProject(values.cwd);
+      validateBrands(project);
       const { brands } = project;
-      // Rendering finds brand files that would overwrite a generated one.
-      for (const brand of brands) renderBrand(project, brand);
       console.log(`${brands.length} brand${brands.length === 1 ? '' : 's'} OK`);
       for (const warning of setupWarnings(values.cwd)) console.warn(`warning: ${warning}`);
       return 0;

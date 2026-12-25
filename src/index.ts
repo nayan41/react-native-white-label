@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { findBrand, loadProject, type Project } from './load.js';
+import { dirname, join, resolve } from 'node:path';
+import { BrandError, findBrand, loadProject, loadSettings, type Project } from './load.js';
 import { renderBrand } from './render.js';
 
 export { BrandError, findBrand, loadProject } from './load.js';
@@ -44,7 +44,21 @@ export function currentBrand(project: Project): string | null {
   return project.brands.find(brand => checkBrand(project, brand.id).length === 0)?.id ?? null;
 }
 
-const APP_NAME = /<string\s+name="app_name"/;
+const APP_NAME = /<string\s[^>]*\bname="app_name"/;
+
+/** Checks that every brand can be applied. Throws a `BrandError` listing all problems. */
+export function validateBrands(project: Project): void {
+  const problems = project.brands.flatMap(brand => {
+    try {
+      renderBrand(project, brand);
+      return [];
+    } catch (error) {
+      if (error instanceof BrandError) return error.problems;
+      throw error;
+    }
+  });
+  if (problems.length) throw new BrandError(problems);
+}
 
 /** Leftovers in the native projects that would override or clash with the brand. */
 export function setupWarnings(rootDir: string): string[] {
@@ -66,27 +80,28 @@ export function setupWarnings(rootDir: string): string[] {
 
 const STARTER: Record<string, object> = {
   '_base/brand.json': { colors: { primary: '#1F6FEB', onPrimary: '#FFFFFF' }, config: { features: { payments: false } } },
-  'acme/brand.json': {
-    displayName: 'Acme',
-    android: { applicationId: 'com.example.acme' },
-    ios: { bundleId: 'com.example.acme' },
+  'brand-a/brand.json': {
+    displayName: 'Brand A',
+    android: { applicationId: 'com.example.branda' },
+    ios: { bundleId: 'com.example.branda' },
     config: { features: { payments: true } },
   },
-  'globex/brand.json': {
-    displayName: 'Globex',
-    android: { applicationId: 'com.example.globex' },
-    ios: { bundleId: 'com.example.globex' },
+  'brand-b/brand.json': {
+    displayName: 'Brand B',
+    android: { applicationId: 'com.example.brandb' },
+    ios: { bundleId: 'com.example.brandb' },
     colors: { primary: '#0B8A5F' },
   },
 };
 
-/** Creates a starter `brands` folder. Never touches an existing one. */
+/** Creates a starter brands folder. Never touches an existing one. */
 export function initBrands(rootDir: string): string[] {
-  const dir = join(rootDir, 'brands');
+  const { brandsDir } = loadSettings(resolve(rootDir));
+  const dir = join(rootDir, brandsDir);
   if (existsSync(dir)) throw new Error(`${dir} already exists`);
   return Object.entries(STARTER).map(([path, value]) => {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), `${JSON.stringify(value, null, 2)}\n`);
-    return `brands/${path}`;
+    return `${brandsDir}/${path}`;
   });
 }
