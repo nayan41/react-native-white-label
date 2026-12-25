@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { applyBrand, checkBrand, currentBrand, initBrands, loadProject, setupWarnings } from '../dist/index.js';
+import { applyBrand, checkBrand, currentBrand, existingBrands, initBrands, loadProject, setupWarnings } from '../dist/index.js';
 import { askBrands, suggestBrand } from '../dist/init.js';
 import { escapeAndroidString, toAndroidColor } from '../dist/render.js';
 
@@ -169,7 +169,7 @@ test('cli: apply, list and check use exit codes CI can rely on', () => {
   assert.equal(cli('apply', 'nope').status, 1);
   assert.equal(cli('apply').status, 2);
   assert.equal(cli('bogus').status, 2);
-  assert.equal(cli('init').status, 1);
+  assert.equal(cli('init').status, 2);
 });
 
 test('cli: validate warns about native setup that is not finished', () => {
@@ -321,5 +321,48 @@ test('cli: init takes brand names, and never makes brands up', () => {
   assert.equal(named.status, 0);
   assert.match(named.stdout, /created brands\/the-third-brand\/brand\.json/);
   assert.deepEqual(problems(), []);
-  assert.match(cli('init', 'Globex').stderr, /already exists/);
+});
+
+test('init adds a brand later and leaves the existing ones alone', () => {
+  const files = ['_base', 'brand-a', 'brand-b'].map(id => `brands/${id}/brand.json`);
+  const before = files.map(read);
+  const added = cli('init', 'ACME');
+  assert.equal(added.status, 0);
+  assert.equal(added.stdout, 'created brands/acme/brand.json\n');
+  assert.deepEqual(files.map(read), before);
+  assert.deepEqual(loadProject(root).brands.map(brand => brand.id), ['acme', 'brand-a', 'brand-b']);
+});
+
+test('init never replaces a brand or reuses its app id', async () => {
+  const before = read('brands/brand-a/brand.json');
+  const again = cli('init', 'New One', 'Brand A');
+  assert.equal(again.status, 1);
+  assert.match(again.stderr, /id "brand-a" is already used/);
+  assert.equal(read('brands/brand-a/brand.json'), before);
+  assert.throws(() => read('brands/new-one/brand.json'), /ENOENT/);
+
+  const said = [];
+  const { ask } = scripted(['Brand A', '', 'brand-c', '', 'com.example.brandc', '', '', '']);
+  const brands = await askBrands(ask, line => said.push(line), existingBrands(root));
+  assert.deepEqual(brands.map(brand => [brand.id, brand.androidApplicationId]), [['brand-c', 'com.example.brandc']]);
+  assert.equal(said.filter(line => line.includes('already used')).length, 2);
+});
+
+test('init reads app ids that a brand takes from _base', () => {
+  edit('_base', value => (value.ios = { bundleId: 'com.example.shared' }));
+  edit('brand-a', value => delete value.ios);
+  assert.equal(existingBrands(root).find(brand => brand.id === 'brand-a').iosBundleId, 'com.example.shared');
+});
+
+test('init fills in a brand folder that has no brand.json', () => {
+  mkdirSync(join(root, 'brands/acme/files'), { recursive: true });
+  assert.equal(cli('init', 'ACME').status, 0);
+  assert.deepEqual(problems(), []);
+});
+
+test('init says what a new brand still needs to match the others', () => {
+  for (const id of ['brand-a', 'brand-b']) write(`brands/${id}/files/icon.png`, id);
+  const { status, stderr } = cli('init', 'ACME');
+  assert.equal(status, 0);
+  assert.match(stderr, /to do: acme: file "icon\.png" is missing, but brand-a has it/);
 });

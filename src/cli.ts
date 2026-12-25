@@ -3,14 +3,15 @@ import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import {
-  applyBrand, BrandError, checkBrand, currentBrand, initBrands, loadProject, requireNoBrands, setupWarnings, validateBrands,
+  applyBrand, BrandError, checkBrand, currentBrand, existingBrands, initBrands, loadProject, setupWarnings,
+  validateBrands,
 } from './index.js';
 import { askBrands, suggestBrand, type NewBrand } from './init.js';
 
 const HELP = `Usage: react-native-white-label <command> [options]
 
 Commands:
-  init [name...]  Create the brands/ folder. Asks for your brands unless you name them
+  init [name...]  Create brands, or add more later. Asks for them unless you name them
   list            List brands and mark the current one
   validate        Check every brand, and compare them with each other
   apply <brand>   Switch the project to a brand
@@ -24,14 +25,25 @@ Options:
 
 class UsageError extends Error {}
 
+function brandProblems(cwd: string): string[] {
+  try {
+    loadProject(cwd);
+    return [];
+  } catch (error) {
+    if (error instanceof BrandError) return error.problems;
+    throw error;
+  }
+}
+
 /** Asks in the terminal. Ctrl+C or Ctrl+D cancels, like answering no. */
-async function promptBrands(): Promise<NewBrand[] | null> {
+async function promptBrands(existing: NewBrand[]): Promise<NewBrand[] | null> {
   const terminal = createInterface({ input: process.stdin, output: process.stdout });
   const closed = new AbortController();
   terminal.on('close', () => closed.abort());
   try {
+    if (existing.length) console.log(`Adding to: ${existing.map(brand => brand.id).join(', ')}`);
     console.log('Press Enter to accept the value in brackets.\n');
-    return await askBrands(question => terminal.question(question, { signal: closed.signal }), console.log);
+    return await askBrands(question => terminal.question(question, { signal: closed.signal }), console.log, existing);
   } catch (error) {
     if (!closed.signal.aborted) throw error;
     console.log();
@@ -77,15 +89,15 @@ async function run(argv: string[]): Promise<number> {
 
   switch (command) {
     case 'init': {
-      requireNoBrands(values.cwd);
       const names = positionals.slice(1);
       if (!names.length && !process.stdin.isTTY) throw new UsageError('init needs brand names here: init "Brand One" "Brand Two"');
-      const brands = names.length ? names.map(suggestBrand) : await promptBrands();
+      const brands = names.length ? names.map(suggestBrand) : await promptBrands(existingBrands(values.cwd));
       if (!brands) {
         console.log('Nothing created');
         return 1;
       }
       for (const path of initBrands(values.cwd, brands)) console.log(`created ${path}`);
+      for (const problem of brandProblems(values.cwd)) console.warn(`to do: ${problem}`);
       return 0;
     }
     case 'list': {

@@ -216,7 +216,13 @@ $ npx react-native-white-label list
 * brand-b  Brand B
 ```
 
-**Add a brand:** copy an existing brand folder, change its values and files, then run `validate`.
+**Add a brand:** run `init` again. It asks only for the new brand and never changes the ones you have:
+
+```sh
+npx react-native-white-label init
+```
+
+If your other brands have their own icons, colors or settings, `init` lists what the new one still needs. Add those, then run `validate`.
 
 **Shorter commands:** add these to `scripts` in your `package.json`, then run `npm run brand:apply brand-a`:
 
@@ -270,8 +276,8 @@ Project does not match brand-a:
 
 | Command | What it does |
 | --- | --- |
-| `init` | Ask for your brands and create the `brands/` folder |
-| `init <name...>` | Create it for these app names without asking |
+| `init` | Ask for your brands and create them. Run it again to add more |
+| `init <name...>` | Create brands with these app names without asking |
 | `list` | List brands and mark the current one with `*` |
 | `validate` | Check every brand, compare them, and warn about unfinished Android setup |
 | `apply <brand>` | Switch the project to a brand |

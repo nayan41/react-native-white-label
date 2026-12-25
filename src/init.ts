@@ -33,11 +33,11 @@ function fieldProblem(field: keyof NewBrand, value: string, others: NewBrand[]):
   return taken ? 'is already used by another brand' : null;
 }
 
-export function newBrandProblems(brands: NewBrand[]): string[] {
+export function newBrandProblems(brands: NewBrand[], existing: NewBrand[]): string[] {
   const fields = ['displayName', 'id', 'androidApplicationId', 'iosBundleId'] as const;
   return brands.flatMap((brand, index) =>
     fields.flatMap(field => {
-      const problem = fieldProblem(field, brand[field], brands.slice(0, index));
+      const problem = fieldProblem(field, brand[field], [...existing, ...brands.slice(0, index)]);
       return problem ? [`${brand.displayName}: ${field} "${brand[field]}" ${problem}`] : [];
     }),
   );
@@ -47,12 +47,13 @@ export function newBrandProblems(brands: NewBrand[]): string[] {
 export async function askBrands(
   ask: (question: string) => Promise<string>,
   say: (line: string) => void,
+  existing: NewBrand[] = [],
 ): Promise<NewBrand[] | null> {
   const brands: NewBrand[] = [];
   const askField = async (field: keyof NewBrand, label: string, suggestion: string): Promise<string> => {
     for (;;) {
       const value = (await ask(`  ${label} (${suggestion}): `)).trim() || suggestion;
-      const problem = fieldProblem(field, value, brands);
+      const problem = fieldProblem(field, value, [...existing, ...brands]);
       if (!problem) return value;
       say(`  "${value}" ${problem}`);
     }

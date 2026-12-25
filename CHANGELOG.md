@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- `init` can be run again to add brands. It never changes existing ones, and lists what a new brand still needs to match them.
+- `init` fills in a brand folder that has no `brand.json`.
+- Node API: added `existingBrands`. `initBrands` with a list adds to an existing project. Removed `requireNoBrands`.
+
 ## 0.2.0
 
 - `init` now asks for your brands and creates nothing until you confirm, instead of creating `brand-a` and `brand-b`.

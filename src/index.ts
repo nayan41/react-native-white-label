@@ -1,7 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { newBrandProblems, type NewBrand } from './init.js';
-import { BrandError, findBrand, loadProject, loadSettings, type Project } from './load.js';
+import {
+  BASE, BrandError, findBrand, isObject, loadProject, loadSettings, merge, readObject, type Json, type Project,
+} from './load.js';
 import { renderBrand } from './render.js';
 
 export { BrandError, findBrand, loadProject } from './load.js';
@@ -96,30 +98,55 @@ const STARTER: Record<string, object> = {
   },
 };
 
-/** Throws when the project already has a brands folder. */
-export function requireNoBrands(rootDir: string): void {
+const textAt = (value: Json | undefined, key: string): string => {
+  const found = isObject(value) ? value[key] : undefined;
+  return typeof found === 'string' ? found : '';
+};
+
+/** Brands the project already has, read without validating them so one can be added while others are unfinished. */
+export function existingBrands(rootDir: string): NewBrand[] {
   const dir = join(rootDir, loadSettings(resolve(rootDir)).brandsDir);
-  if (existsSync(dir)) throw new Error(`${dir} already exists; to add a brand, copy one of its folders`);
+  const read = (id: string) => {
+    const file = join(dir, id, 'brand.json');
+    return existsSync(file) ? readObject(file, `${id}/brand.json`) : null;
+  };
+  if (!existsSync(dir)) return [];
+  const base = read(BASE) ?? {};
+  return readdirSync(dir).sort().flatMap(id => {
+    const own = id === BASE ? null : read(id);
+    if (!own) return [];
+    const raw = merge(base, own);
+    return [{
+      id,
+      displayName: textAt(raw, 'displayName'),
+      androidApplicationId: textAt(raw['android'], 'applicationId'),
+      iosBundleId: textAt(raw['ios'], 'bundleId'),
+    }];
+  });
 }
 
-/** Creates the brands folder, with two example brands unless given others. Never touches an existing one. */
+/**
+ * Creates the given brands, next to any the project already has. Without a list,
+ * creates two example brands in a new project. Never changes an existing brand.
+ */
 export function initBrands(rootDir: string, brands?: NewBrand[]): string[] {
-  requireNoBrands(rootDir);
-  const problems = newBrandProblems(brands ?? []);
-  if (problems.length) throw new BrandError(problems);
   const { brandsDir } = loadSettings(resolve(rootDir));
   const dir = join(rootDir, brandsDir);
-  const contents = brands
-    ? {
-        '_base/brand.json': STARTER['_base/brand.json'],
-        ...Object.fromEntries(
-          brands.map(({ id, displayName, androidApplicationId, iosBundleId }) => [
-            `${id}/brand.json`,
-            { displayName, android: { applicationId: androidApplicationId }, ios: { bundleId: iosBundleId } },
-          ]),
-        ),
-      }
-    : STARTER;
+  if (!brands && existsSync(dir)) throw new Error(`${dir} already exists`);
+  const existing = existingBrands(rootDir);
+  const problems = newBrandProblems(brands ?? [], existing);
+  if (problems.length) throw new BrandError(problems);
+  const contents: Record<string, object> = brands ? {} : STARTER;
+  if (brands) {
+    // Defaults added to a project that has brands would change those brands.
+    const base = `${BASE}/brand.json`;
+    if (!existing.length && !existsSync(join(dir, base))) contents[base] = STARTER[base]!;
+    for (const { id, displayName, androidApplicationId, iosBundleId } of brands) {
+      contents[`${id}/brand.json`] = {
+        displayName, android: { applicationId: androidApplicationId }, ios: { bundleId: iosBundleId },
+      };
+    }
+  }
   return Object.entries(contents).map(([path, value]) => {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), `${JSON.stringify(value, null, 2)}\n`);

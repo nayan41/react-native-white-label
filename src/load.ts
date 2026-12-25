@@ -41,7 +41,7 @@ export class BrandError extends Error {
 }
 
 export const SETTINGS_FILE = 'white-label.config.json';
-const BASE = '_base';
+export const BASE = '_base';
 const DEFAULTS: Settings = {
   brandsDir: 'brands',
   androidDir: 'android',
@@ -66,7 +66,7 @@ export function displayNameProblem(value: string): string | null {
 export const isObject = (value: unknown): value is JsonObject =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-function readObject(file: string, label: string): JsonObject {
+export function readObject(file: string, label: string): JsonObject {
   let value: unknown;
   try {
     value = JSON.parse(readFileSync(file, 'utf8'), (key, item) => {
