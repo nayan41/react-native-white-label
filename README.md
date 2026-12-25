@@ -1,78 +1,99 @@
 # React Native White Label
 
-Build many white-label React Native apps from one codebase, and **fail CI when a build mixes two brands**.
+[![npm](https://img.shields.io/npm/v/react-native-white-label)](https://www.npmjs.com/package/react-native-white-label)
+[![CI](https://github.com/nayan41/react-native-white-label/actions/workflows/ci.yml/badge.svg)](https://github.com/nayan41/react-native-white-label/actions/workflows/ci.yml)
+[![license](https://img.shields.io/npm/l/react-native-white-label)](./LICENSE)
 
-Each brand is a folder. One command switches the app name, app IDs, colors, icons, Firebase files and typed app settings. Another checks that the project is fully on that brand before you build.
+Build many branded apps from one React Native codebase, and **fail CI when a build mixes two brands**.
 
-```console
-$ npx react-native-white-label apply acme
-wrote android/brand.properties
-wrote android/app/src/main/res/values/brand.xml
-wrote ios/Brand.xcconfig
-wrote src/brand.generated.ts
-Now on acme
+A white-label app is one product released under several brands, each with its own name, app IDs, colors, icons, Firebase files and settings. This tool keeps each brand in its own folder and switches the whole project with one command:
 
-$ npx react-native-white-label check globex
-Project does not match globex:
-  different  android/brand.properties
-  different  android/app/src/main/res/values/brand.xml
-  different  ios/Brand.xcconfig
-  different  src/brand.generated.ts
+```sh
+npx react-native-white-label apply brand-a   # the project is now Brand A
+npx react-native-white-label apply brand-b   # the project is now Brand B
 ```
 
-- **Catches the classic white-label mistakes.** If one brand has an icon, color or setting that another lacks, `validate` fails and names it.
-- **Doesn't rewrite your native projects.** It writes four small files that Gradle, Xcode and your app read.
-- **No runtime dependencies.** Works with any bare React Native app. Needs Node 22 or newer.
+`brand-a` and `brand-b` are placeholders used throughout this guide. Replace them with your own brand names.
 
-> **Status: early (0.x).** Automated tests cover the CLI and the files it writes. Please open an issue if the native setup below doesn't work for your project.
+- **Catches missing pieces.** If one brand has an icon, color or setting that another lacks, `validate` names it.
+- **Leaves your native projects alone.** You connect Gradle and Xcode once. After that, it only writes four small generated files and copies your brand's own files.
+- **No runtime dependencies.**
 
-## Install
+**Contents:** [Quick start](#quick-start) · [Everyday use](#everyday-use) · [Icons and Firebase](#icons-firebase-and-other-files) · [CI](#use-it-in-ci) · [Commands](#commands) · [brand.json](#brandjson-reference) · [Troubleshooting](#troubleshooting)
+
+> **Status: early (0.x).** Automated tests cover the CLI and the files it writes, not full Gradle or Xcode builds. Please [open an issue](https://github.com/nayan41/react-native-white-label/issues) if a setup step doesn't work for your project.
+
+## Before you start
+
+You need:
+
+- Node 22 or newer
+- A React Native project with its own `android/` and `ios/` folders. Expo projects that regenerate those folders with `prebuild` are not supported, because the setup below would be lost.
+
+Commit your work first, so you can review every change with `git diff`.
+
+## Quick start
+
+Run every command from your React Native project's root folder.
+
+### Step 1: Install
 
 ```sh
 npm install --save-dev react-native-white-label
 npx react-native-white-label init
 ```
 
-## Describe your brands
+`init` creates two example brands, plus a `_base` folder for shared defaults:
 
 ```text
 brands/
-  _base/
-    brand.json        defaults shared by every brand (optional)
-    files/            files shared by every brand (optional)
-  acme/
-    brand.json
-    files/            copied over the project, keeping the same paths
-      android/app/google-services.json
-      android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png
-  globex/
-    brand.json
-    files/...
+  _base/brand.json
+  brand-a/brand.json
+  brand-b/brand.json
 ```
 
-`brands/acme/brand.json`:
+### Step 2: Describe your brands
+
+Rename `brand-a` and `brand-b` to your own brands, then edit each `brand.json`. Folder names use lowercase letters, digits, `-` and `_`. Android app IDs can't contain `-`, so the examples use `com.example.branda`.
+
+`brands/brand-a/brand.json`:
 
 ```json
 {
-  "displayName": "Acme",
-  "android": { "applicationId": "com.example.acme" },
-  "ios": { "bundleId": "com.example.acme" },
+  "displayName": "Brand A",
+  "android": { "applicationId": "com.example.branda" },
+  "ios": { "bundleId": "com.example.branda" },
   "colors": { "primary": "#1F6FEB" },
-  "config": { "apiUrl": "https://acme.example.com", "features": { "payments": true } }
+  "config": { "apiUrl": "https://brand-a.example.com" }
 }
 ```
 
-Objects are merged over `_base/brand.json` key by key. Arrays and other values are replaced.
+Put values that brands share in `brands/_base/brand.json`. A brand only needs to list what is different.
 
-Every brand must end up with the same files, colors and `config` keys. That is what stops one brand's icon from staying behind when you switch. Put shared defaults in `_base`.
+Check your work. This finds every missing or invalid value:
 
-> `config` is compiled into your app, where anyone can read it. Never put secrets in it.
+```sh
+npx react-native-white-label validate
+```
 
-## Connect the native projects (once)
+It may also warn that the Android setup isn't finished. You'll do that in step 4.
 
-### Android
+### Step 3: Apply a brand
 
-In `android/app/build.gradle`:
+```console
+$ npx react-native-white-label apply brand-a
+wrote android/brand.properties
+wrote android/app/src/main/res/values/brand.xml
+wrote ios/Brand.xcconfig
+wrote src/brand.generated.ts
+Now on brand-a
+```
+
+Steps 4 and 5 connect these files to your native projects. You only do them once.
+
+### Step 4: Connect Android (once)
+
+**1.** Open `android/app/build.gradle`. Add the two `brand` lines above `android {`, and replace your `applicationId` line:
 
 ```groovy
 def brand = new Properties()
@@ -85,30 +106,147 @@ android {
 }
 ```
 
-Leave `namespace` as it is. Then delete `app_name` from `res/values/strings.xml`, because `brand.xml` now defines it. Colors are available as `@color/brand_primary`.
+Keep everything else in the file, including `namespace`.
 
-### iOS
+<details>
+<summary>Using Kotlin (<code>build.gradle.kts</code>)?</summary>
 
-1. Run `apply` once, then add `ios/Brand.xcconfig` to the project in Xcode without ticking any target.
-2. Select the **project** (not the target) → Info → Configurations. Choose `Brand` on the project row for Debug and Release. CocoaPods uses the target row, so leave that alone.
-3. In the **target's** Build Settings, set Product Bundle Identifier to `$(BRAND_BUNDLE_ID)`.
-4. In `Info.plist`, set `CFBundleDisplayName` to `$(BRAND_DISPLAY_NAME)`.
+```kotlin
+import java.util.Properties // at the very top of the file
 
-### App code
+val brand = Properties().apply {
+    rootProject.file("brand.properties").inputStream().use { load(it) }
+}
+
+android {
+    defaultConfig {
+        applicationId = brand.getProperty("applicationId")
+    }
+}
+```
+
+</details>
+
+**2.** Open `android/app/src/main/res/values/strings.xml` and delete the `app_name` line. The generated `brand.xml` defines it now, and having both breaks the build.
+
+**3.** Run `npx react-native-white-label validate` again. The Android warnings should be gone.
+
+### Step 5: Connect iOS (once)
+
+**1.** Open `ios/YourApp.xcworkspace` in Xcode. Drag `ios/Brand.xcconfig` into the file list on the left, and leave every target **unticked**.
+
+**2.** Click the blue project icon, then select your app under **PROJECT** (not TARGETS). In **Info → Configurations**, open Debug and Release, and choose `Brand` on the **project** row of each. Leave the target rows alone, because CocoaPods uses them.
+
+**3.** Select your app under **TARGETS**. In **Build Settings**, search for `Product Bundle Identifier` and set it to:
+
+```text
+$(BRAND_BUNDLE_ID)
+```
+
+**4.** Open `ios/YourApp/Info.plist` and set the display name:
+
+```xml
+<key>CFBundleDisplayName</key>
+<string>$(BRAND_DISPLAY_NAME)</string>
+```
+
+### Step 6: Use the brand in your app
+
+Import the generated file. From `App.tsx` in the project root:
 
 ```tsx
-import { brand } from './brand.generated';
+import { Button, Text, View } from 'react-native';
+import { brand } from './src/brand.generated';
 
-<Button color={brand.colors.primary} title={`Welcome to ${brand.displayName}`} />
+export default function App() {
+  return (
+    <View>
+      <Text>Welcome to {brand.displayName}</Text>
+      <Button title="Continue" color={brand.colors.primary} onPress={() => {}} />
+    </View>
+  );
+}
 ```
+
+`brand` contains `id`, `displayName`, `colors` and `config`, all typed. For example, `brand.config.apiUrl`.
+
+Keep the `name` in `app.json` the same for every brand. React Native uses it to start your app; it isn't the name users see.
+
+### Step 7: Run it
+
+```sh
+npx react-native run-android --appId com.example.branda
+npx react-native run-ios
+```
+
+On Android, `--appId` tells React Native which app to open after installing. Use the brand's own `applicationId`.
+
+You're done. To see another brand, apply it and run the app again.
+
+## Everyday use
+
+**Switch brand**, then rebuild the app. Reloading JavaScript isn't enough, because the name, icon and IDs are native:
+
+```sh
+npx react-native-white-label apply brand-b
+```
+
+**See which brand you're on:**
+
+```console
+$ npx react-native-white-label list
+  brand-a  Brand A
+* brand-b  Brand B
+```
+
+**Add a brand:** copy an existing brand folder, change its values and files, then run `validate`.
+
+**Shorter commands:** add these to `scripts` in your `package.json`, then run `npm run brand:apply brand-a`:
+
+```json
+{
+  "scripts": {
+    "brand:apply": "react-native-white-label apply",
+    "brand:validate": "react-native-white-label validate"
+  }
+}
+```
+
+**What to commit:** commit the `brands/` folder, and the generated files for one default brand so that a fresh clone builds. Don't edit generated or copied files directly, because the next `apply` overwrites them. Edit `brands/` instead.
+
+## Icons, Firebase and other files
+
+Put any file that changes per brand in that brand's `files/` folder, using **the same path it has in your project**. `apply` copies it into place:
+
+```text
+brands/brand-a/files/
+  android/app/google-services.json
+  android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png
+  ios/YourApp/GoogleService-Info.plist
+  ios/YourApp/Images.xcassets/AppIcon.appiconset/Contents.json
+  ios/YourApp/Images.xcassets/AppIcon.appiconset/icon-1024.png
+  src/assets/logo.png
+```
+
+**Every brand must have the same list of files.** Otherwise, switching could leave the previous brand's icon behind. Put a file that all brands can share in `brands/_base/files/`; a brand can still replace it with its own copy.
 
 ## Use it in CI
 
 ```sh
 npx react-native-white-label validate
 npx react-native-white-label apply "$BRAND"
-# ...install pods, run code generation...
-npx react-native-white-label check "$BRAND"   # exits 1 if anything drifted
+
+# install pods, run code generation and so on
+
+npx react-native-white-label check "$BRAND"
+```
+
+Run `check` right before you build. If any file doesn't belong to the brand, it lists the file and exits with code 1, which stops the build:
+
+```console
+$ npx react-native-white-label check brand-a
+Project does not match brand-a:
+  different  android/app/google-services.json
 ```
 
 ## Commands
@@ -116,18 +254,33 @@ npx react-native-white-label check "$BRAND"   # exits 1 if anything drifted
 | Command | What it does |
 | --- | --- |
 | `init` | Create a starter `brands/` folder |
-| `list` | List brands and mark the current one |
-| `validate` | Check every brand, compare them, and warn about unfinished native setup |
-| `apply <brand>` | Switch brand. `--dry-run` only shows the changes |
-| `check <brand>` | Exit 1 unless every file matches |
+| `list` | List brands and mark the current one with `*` |
+| `validate` | Check every brand, compare them, and warn about unfinished Android setup |
+| `apply <brand>` | Switch the project to a brand |
+| `apply <brand> --dry-run` | Show what would change without writing anything |
+| `check <brand>` | Exit with code 1 unless every file matches the brand |
 
-`--cwd <dir>` runs any command in another folder.
+Add `--cwd <dir>` to run a command for a project in another folder, such as an app in a monorepo.
 
-`apply` overwrites files listed in a brand's `files/` folder. Commit your work first, and edit the copy in `brands/`, not the one in the project.
+## brand.json reference
 
-## Settings
+| Key | Required | Notes |
+| --- | --- | --- |
+| `displayName` | Yes | The name under the app icon |
+| `android.applicationId` | Yes | Must be different for each brand |
+| `ios.bundleId` | Yes | Must be different for each brand |
+| `colors` | No | camelCase names, with `#RGB`, `#RRGGBB` or `#RRGGBBAA` values |
+| `config` | No | Any JSON your app needs, such as URLs and feature flags |
 
-Optional `white-label.config.json` in the project root, shown with its defaults:
+- **Shared defaults:** each brand is merged over `_base/brand.json`. Objects merge key by key; arrays and other values are replaced.
+- **Same keys everywhere:** after merging, every brand must have the same `colors` and `config` keys, and each `config` value must have the same type.
+- **Colors in Android XML:** `primary` becomes `@color/brand_primary`, and `onPrimary` becomes `@color/brand_on_primary`.
+
+> **Never put secrets in `config`.** It is compiled into your app, where anyone can read it.
+
+## Change the default paths
+
+Most projects don't need this. To use other folders, create `white-label.config.json` in the project root. These are the defaults:
 
 ```json
 {
@@ -140,19 +293,33 @@ Optional `white-label.config.json` in the project root, shown with its defaults:
 
 For a JavaScript app, use an `outputModule` ending in `.js`.
 
+## Troubleshooting
+
+| Problem | Fix |
+| --- | --- |
+| `file "..." is missing, but brand-a has it` | Add that file to the brand that is named first, or put a shared copy in `_base/files/` |
+| `color "..."` or `config key "..." is missing` | Add it to that brand, or put a default in `_base/brand.json` |
+| Android: duplicate resource `app_name` | Delete `app_name` from `strings.xml` (step 4) |
+| Android: `brand.properties` not found | Run `apply <brand>` before building |
+| Android: the app installs but doesn't open | Pass the brand's ID: `run-android --appId <applicationId>` |
+| iOS: the name or bundle ID doesn't change | Check that `Brand` is selected on the **project** row for Debug and Release (step 5) |
+| The old icon or name still shows | Rebuild the app. If it's still there, delete the app from the device and install it again |
+| `check` fails right after `apply` | Something changed a file in between. Run `apply` again, and look for a script that edits the listed file |
+| `EBADENGINE` warning | Upgrade to Node 22 or newer |
+
 ## Use from Node
 
 ```js
 import { loadProject, applyBrand, checkBrand } from 'react-native-white-label';
 
 const project = loadProject(process.cwd());
-applyBrand(project, 'acme');
-console.log(checkBrand(project, 'acme')); // []
+applyBrand(project, 'brand-a');
+console.log(checkBrand(project, 'brand-a')); // [] means everything matches
 ```
 
 ## Not included
 
-It doesn't generate icons, sign or upload builds, or install two brands from one Gradle build. For the last one, use product flavors and Xcode schemes.
+It doesn't generate icons, sign or upload builds, or build two brands at the same time from one checkout. For the last one, use Gradle product flavors and Xcode schemes.
 
 ## Contributing
 
