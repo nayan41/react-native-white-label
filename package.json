@@ -1,0 +1,57 @@
+{
+  "name": "react-native-white-label",
+  "version": "0.1.0",
+  "description": "Build many white-label React Native apps from one codebase, and fail CI when a build mixes two brands.",
+  "keywords": [
+    "react-native",
+    "white-label",
+    "whitelabel",
+    "multi-brand",
+    "branding",
+    "android",
+    "ios",
+    "cli"
+  ],
+  "license": "MIT",
+  "author": "Nayan Patel (https://nayanpatel.vercel.app/)",
+  "homepage": "https://github.com/nayan41/react-native-white-label#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nayan41/react-native-white-label.git"
+  },
+  "bugs": {
+    "url": "https://github.com/nayan41/react-native-white-label/issues"
+  },
+  "type": "module",
+  "bin": {
+    "react-native-white-label": "dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "npm run clean && tsc",
+    "test": "npm run build && node --test",
+    "prepublishOnly": "npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2"
+  }
+}
