@@ -43,7 +43,22 @@ npm install --save-dev react-native-white-label
 npx react-native-white-label init
 ```
 
-`init` creates two example brands, plus a `_base` folder for shared defaults:
+`init` asks for each brand and creates nothing until you confirm. Press Enter to accept the value in brackets:
+
+```console
+App name: Brand A
+  Folder name (brand-a):
+  Android application ID (com.example.branda):
+  iOS bundle ID (com.example.branda):
+Another app name (press Enter to finish): Brand B
+  Folder name (brand-b):
+  Android application ID (com.example.brandb):
+  iOS bundle ID (com.example.brandb):
+Another app name (press Enter to finish):
+Create brand-a, brand-b? (Y/n): y
+```
+
+You get one folder per brand, plus a `_base` folder for shared defaults:
 
 ```text
 brands/
@@ -52,9 +67,11 @@ brands/
   brand-b/brand.json
 ```
 
+To skip the questions, name the brands: `npx react-native-white-label init "Brand A" "Brand B"`. That uses the suggested values, so replace the `com.example` IDs afterwards.
+
 ### Step 2: Describe your brands
 
-Rename `brand-a` and `brand-b` to your own brands, then edit each `brand.json`. Folder names use lowercase letters, digits, `-` and `_`. Android app IDs can't contain `-`, so the examples use `com.example.branda`.
+Edit each `brand.json` to add its colors and settings. Folder names use lowercase letters, digits, `-` and `_`. Android app IDs can't contain `-`, so the examples use `com.example.branda`.
 
 `brands/brand-a/brand.json`:
 
@@ -253,7 +270,8 @@ Project does not match brand-a:
 
 | Command | What it does |
 | --- | --- |
-| `init` | Create a starter `brands/` folder |
+| `init` | Ask for your brands and create the `brands/` folder |
+| `init <name...>` | Create it for these app names without asking |
 | `list` | List brands and mark the current one with `*` |
 | `validate` | Check every brand, compare them, and warn about unfinished Android setup |
 | `apply <brand>` | Switch the project to a brand |
@@ -297,6 +315,8 @@ For a JavaScript app, use an `outputModule` ending in `.js`.
 
 | Problem | Fix |
 | --- | --- |
+| `...: brand.json is missing` | Add a `brand.json` to that folder, or delete the folder if it isn't a brand |
+| `unknown brand "..."` | Use a folder name from `brands/`. `npx react-native-white-label list` shows them |
 | `file "..." is missing, but brand-a has it` | Add that file to the brand that is named first, or put a shared copy in `_base/files/` |
 | `color "..."` or `config key "..." is missing` | Add it to that brand, or put a default in `_base/brand.json` |
 | Android: duplicate resource `app_name` | Delete `app_name` from `strings.xml` (step 4) |

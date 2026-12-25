@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
+import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import {
-  applyBrand, BrandError, checkBrand, currentBrand, initBrands, loadProject, setupWarnings, validateBrands,
+  applyBrand, BrandError, checkBrand, currentBrand, initBrands, loadProject, requireNoBrands, setupWarnings, validateBrands,
 } from './index.js';
+import { askBrands, suggestBrand, type NewBrand } from './init.js';
 
 const HELP = `Usage: react-native-white-label <command> [options]
 
 Commands:
-  init            Create a starter brands/ folder
+  init [name...]  Create the brands/ folder. Asks for your brands unless you name them
   list            List brands and mark the current one
   validate        Check every brand, and compare them with each other
   apply <brand>   Switch the project to a brand
@@ -22,7 +24,24 @@ Options:
 
 class UsageError extends Error {}
 
-function run(argv: string[]): number {
+/** Asks in the terminal. Ctrl+C or Ctrl+D cancels, like answering no. */
+async function promptBrands(): Promise<NewBrand[] | null> {
+  const terminal = createInterface({ input: process.stdin, output: process.stdout });
+  const closed = new AbortController();
+  terminal.on('close', () => closed.abort());
+  try {
+    console.log('Press Enter to accept the value in brackets.\n');
+    return await askBrands(question => terminal.question(question, { signal: closed.signal }), console.log);
+  } catch (error) {
+    if (!closed.signal.aborted) throw error;
+    console.log();
+    return null;
+  } finally {
+    terminal.close();
+  }
+}
+
+async function run(argv: string[]): Promise<number> {
   let parsed;
   try {
     parsed = parseArgs({
@@ -49,7 +68,7 @@ function run(argv: string[]): number {
     return values.help ? 0 : 2;
   }
   const takesBrand = command === 'apply' || command === 'check';
-  if (extra.length || (id !== undefined && !takesBrand)) throw new UsageError('too many arguments');
+  if (command !== 'init' && (extra.length || (id !== undefined && !takesBrand))) throw new UsageError('too many arguments');
   if (values['dry-run'] && command !== 'apply') throw new UsageError('--dry-run only works with apply');
   const brandId = () => {
     if (id === undefined) throw new UsageError(`${command} needs a brand name`);
@@ -57,9 +76,18 @@ function run(argv: string[]): number {
   };
 
   switch (command) {
-    case 'init':
-      for (const path of initBrands(values.cwd)) console.log(`created ${path}`);
+    case 'init': {
+      requireNoBrands(values.cwd);
+      const names = positionals.slice(1);
+      if (!names.length && !process.stdin.isTTY) throw new UsageError('init needs brand names here: init "Brand One" "Brand Two"');
+      const brands = names.length ? names.map(suggestBrand) : await promptBrands();
+      if (!brands) {
+        console.log('Nothing created');
+        return 1;
+      }
+      for (const path of initBrands(values.cwd, brands)) console.log(`created ${path}`);
       return 0;
+    }
     case 'list': {
       const project = loadProject(values.cwd);
       const current = currentBrand(project);
@@ -99,7 +127,7 @@ function run(argv: string[]): number {
 }
 
 try {
-  process.exitCode = run(process.argv.slice(2));
+  process.exitCode = await run(process.argv.slice(2));
 } catch (error) {
   if (error instanceof UsageError) {
     console.error(`${error.message}\n\n${HELP}`);

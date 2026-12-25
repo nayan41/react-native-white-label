@@ -1,9 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { newBrandProblems, type NewBrand } from './init.js';
 import { BrandError, findBrand, loadProject, loadSettings, type Project } from './load.js';
 import { renderBrand } from './render.js';
 
 export { BrandError, findBrand, loadProject } from './load.js';
+export type { NewBrand } from './init.js';
 export type { Brand, Json, JsonObject, Project, Settings } from './load.js';
 
 export interface Difference {
@@ -94,12 +96,31 @@ const STARTER: Record<string, object> = {
   },
 };
 
-/** Creates a starter brands folder. Never touches an existing one. */
-export function initBrands(rootDir: string): string[] {
+/** Throws when the project already has a brands folder. */
+export function requireNoBrands(rootDir: string): void {
+  const dir = join(rootDir, loadSettings(resolve(rootDir)).brandsDir);
+  if (existsSync(dir)) throw new Error(`${dir} already exists; to add a brand, copy one of its folders`);
+}
+
+/** Creates the brands folder, with two example brands unless given others. Never touches an existing one. */
+export function initBrands(rootDir: string, brands?: NewBrand[]): string[] {
+  requireNoBrands(rootDir);
+  const problems = newBrandProblems(brands ?? []);
+  if (problems.length) throw new BrandError(problems);
   const { brandsDir } = loadSettings(resolve(rootDir));
   const dir = join(rootDir, brandsDir);
-  if (existsSync(dir)) throw new Error(`${dir} already exists`);
-  return Object.entries(STARTER).map(([path, value]) => {
+  const contents = brands
+    ? {
+        '_base/brand.json': STARTER['_base/brand.json'],
+        ...Object.fromEntries(
+          brands.map(({ id, displayName, androidApplicationId, iosBundleId }) => [
+            `${id}/brand.json`,
+            { displayName, android: { applicationId: androidApplicationId }, ios: { bundleId: iosBundleId } },
+          ]),
+        ),
+      }
+    : STARTER;
+  return Object.entries(contents).map(([path, value]) => {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), `${JSON.stringify(value, null, 2)}\n`);
     return `${brandsDir}/${path}`;

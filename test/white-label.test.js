@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { applyBrand, checkBrand, currentBrand, initBrands, loadProject, setupWarnings } from '../dist/index.js';
+import { askBrands, suggestBrand } from '../dist/init.js';
 import { escapeAndroidString, toAndroidColor } from '../dist/render.js';
 
 const CLI = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
@@ -260,4 +261,65 @@ test('cli: help, version and wrong usage', () => {
     assert.equal(status, 2, args.join(' '));
     assert.match(stderr, /Usage:/);
   }
+});
+
+/** Answers each question in turn, and records what was asked. */
+const scripted = answers => {
+  const asked = [];
+  const ask = async question => {
+    asked.push(question);
+    assert.ok(answers.length, `unexpected question: ${question}`);
+    return answers.shift();
+  };
+  return { ask, asked };
+};
+
+test('a brand name gives a valid folder name and app id', () => {
+  const ids = name => [suggestBrand(name).id, suggestBrand(name).androidApplicationId];
+  assert.deepEqual(ids('The Third Brand'), ['the-third-brand', 'com.example.thethirdbrand']);
+  assert.deepEqual(ids('theThirdBrand'), ['the-third-brand', 'com.example.thethirdbrand']);
+  assert.deepEqual(ids('Café & Co.'), ['cafe-co', 'com.example.cafeco']);
+  assert.deepEqual(ids('24 Fit'), ['24-fit', 'com.example.app24fit']);
+});
+
+test('init asks for each brand and uses the suggestions for empty answers', async () => {
+  const { ask } = scripted(['ACME', '', 'com.acme.patient', '', 'Globex', 'globex', 'com.globex.user', 'com.example.app', '', 'y']);
+  const brands = await askBrands(ask, () => {});
+  assert.deepEqual(brands, [
+    { id: 'acme', displayName: 'ACME', androidApplicationId: 'com.acme.patient', iosBundleId: 'com.acme.patient' },
+    { id: 'globex', displayName: 'Globex', androidApplicationId: 'com.globex.user', iosBundleId: 'com.example.app' },
+  ]);
+  rmSync(join(root, 'brands'), { recursive: true });
+  assert.deepEqual(initBrands(root, brands), ['brands/_base/brand.json', 'brands/acme/brand.json', 'brands/globex/brand.json']);
+  assert.deepEqual(loadProject(root).brands.map(brand => brand.iosBundleId), ['com.acme.patient', 'com.example.app']);
+});
+
+test('init asks again after a bad or repeated answer', async () => {
+  const said = [];
+  const { ask } = scripted(['', 'ACME', 'Bad Name', 'acme', 'acme', 'com.acme.app', '', 'Acme', '', 'acme-two', 'com.acme.app', 'com.acme.two', '', '', '']);
+  const brands = await askBrands(ask, line => said.push(line));
+  assert.deepEqual(brands.map(brand => [brand.id, brand.androidApplicationId]), [['acme', 'com.acme.app'], ['acme-two', 'com.acme.two']]);
+  for (const text of ['at least one brand', 'lowercase', 'com.example.app', 'already used']) {
+    assert.ok(said.some(line => line.includes(text)), `${text} in:\n${said.join('\n')}`);
+  }
+});
+
+test('init creates nothing when the answer is no', async () => {
+  const { ask } = scripted(['ACME', '', '', '', '', 'n']);
+  assert.equal(await askBrands(ask, () => {}), null);
+});
+
+test('cli: init takes brand names, and never makes brands up', () => {
+  rmSync(join(root, 'brands'), { recursive: true });
+  const silent = cli('init');
+  assert.equal(silent.status, 2);
+  assert.match(silent.stderr, /init "Brand One" "Brand Two"/);
+  assert.match(problems()[0], /no "brands" folder/);
+  assert.equal(cli('init', 'ACME', 'acme').status, 1);
+  assert.match(problems()[0], /no "brands" folder/);
+  const named = cli('init', 'ACME', 'The Third Brand');
+  assert.equal(named.status, 0);
+  assert.match(named.stdout, /created brands\/the-third-brand\/brand\.json/);
+  assert.deepEqual(problems(), []);
+  assert.match(cli('init', 'Globex').stderr, /already exists/);
 });

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- `init` now asks for your brands and creates nothing until you confirm, instead of creating `brand-a` and `brand-b`.
+- `init "Brand One" "Brand Two"` creates those brands without asking. Scripts and CI must now name the brands.
+- `initBrands` in the Node API accepts a list of brands.
+
 ## 0.1.1
 
 - Rewrote the README as a step-by-step guide.

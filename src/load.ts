@@ -49,12 +49,19 @@ const DEFAULTS: Settings = {
   outputModule: 'src/brand.generated.ts',
 };
 
-const BRAND_ID = /^[a-z0-9][a-z0-9_-]*$/;
-const ANDROID_ID = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/;
-const IOS_ID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
+export const BRAND_ID = /^[a-z0-9][a-z0-9_-]*$/;
+export const ANDROID_ID = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/;
+export const IOS_ID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 const COLOR_NAME = /^[a-z][A-Za-z0-9]*$/;
 const COLOR = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+const DISPLAY_NAME = /^\S(.*\S)?$/;
 const BRAND_KEYS = ['$schema', 'displayName', 'android', 'ios', 'colors', 'config'];
+
+export function displayNameProblem(value: string): string | null {
+  if (!DISPLAY_NAME.test(value)) return 'must be one line of text';
+  // An xcconfig value cannot hold these: `//` starts a comment, `$(` a variable.
+  return /\/\/|\$[({]/.test(value) ? 'cannot contain "//", "$(" or "${"' : null;
+}
 
 export const isObject = (value: unknown): value is JsonObject =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -140,9 +147,9 @@ function parseBrand(id: string, raw: JsonObject, files: Map<string, string>, pro
     return {};
   };
 
-  const displayName = text(raw['displayName'], 'displayName', /^\S(.*\S)?$/, 'must be one line of text');
-  // An xcconfig value cannot hold these: `//` starts a comment, `$(` a variable.
-  if (/\/\/|\$[({]/.test(displayName)) fail('"displayName" cannot contain "//", "$(" or "${"');
+  const displayName = text(raw['displayName'], 'displayName', DISPLAY_NAME, 'must be one line of text');
+  const nameProblem = displayName && displayNameProblem(displayName);
+  if (nameProblem) fail(`"displayName" ${nameProblem}`);
 
   const colors: Record<string, string> = {};
   for (const [name, value] of Object.entries(section('colors'))) {
